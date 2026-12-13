@@ -1,5 +1,5 @@
 #include <cstdlib>
-#include <dlfcn.h>
+#include "../GpuLibraries.h"
 #include "VulkanGraphics.h"
 #include "imgui_impl_vulkan.h"
 #include <vulkan/vulkan_android.h>
@@ -60,7 +60,7 @@ bool VulkanGraphics::Create() {
     wd = std::make_unique<ImGui_ImplVulkanH_Window>();
 
     //为imgui加载vulkan函数
-    void *libvulkan = dlopen("libvulkan.so", RTLD_NOW);
+    void *libvulkan = vulkanLibrary();
     ImGui_ImplVulkan_LoadFunctions(0, [](const char *function_name, void *handle) -> PFN_vkVoidFunction {
         return reinterpret_cast<PFN_vkVoidFunction>(dlsym(handle, function_name));
     }, libvulkan);

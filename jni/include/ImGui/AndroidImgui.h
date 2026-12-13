@@ -36,7 +36,7 @@ struct TextureInfo_gif {
 
 class AndroidImgui {
 protected:
-    ANativeWindow *m_Window;
+    ANativeWindow *m_Window = nullptr;
     float m_Width;
     float m_Height;
 

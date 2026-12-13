@@ -1,6 +1,23 @@
-# Android ImGui Vulkan
+# Android ImGui · Vulkan / OpenGL ES 3 / 多核 CPU
 
-一个面向 Android 原生环境的 Dear ImGui + Vulkan 绘制示例。项目直接通过 Android NDK 构建 `arm64-v8a` 原生可执行文件，创建独立的 `ANativeWindow`，使用 Vulkan 渲染 ImGui，并把触摸事件转换为 ImGui 输入。
+基于 Android NDK 和原版 Dear ImGui 的原生绘图示例。一个 arm64 可执行文件包含三种渲染后端，支持触摸输入、中文字体、图片、GIF 和屏幕旋转。
+
+在交互式终端运行 `./Android_imgui_Vulkan.rc`，输入编号后按回车。重启程序可重新选择。
+
+| 编号 | 渲染方式 | 工作方式 |
+| --- | --- | --- |
+| 1 | Vulkan | 按需加载 Vulkan 驱动 |
+| 2 | OpenGL ES 3 | 按需加载 EGL 和 GLESv3，使用 Dear ImGui v1.92.8 的 OpenGL 后端 |
+| 3 | 强制 CPU | 软件光栅化，直接写入 Android 窗口缓冲区，不回退到 GPU |
+| 0 | 退出 | 不创建窗口 |
+
+### 多核 CPU 绘制
+
+启动 CPU 后端时，程序读取当前线程的 CPU 亲和性掩码，查询失败时使用系统报告的硬件并发数。界面显示的 `CPU 8T/8C` 表示最多 8 个绘制线程和 8 个可用逻辑 CPU。线程由 Android 调度，不绑定固定核心。线程总数包含主线程，上限为 8。
+
+主线程生成 ImGui 绘制命令。较大的更新区域按行分块，空闲线程领取下一块，各块按原始顺序处理透明混合。全部完成后主线程提交画面。小于 65536 像素、高度不足 64 行或包含自定义回调的帧由主线程处理。
+
+CPU 模式使用 Alpha8 字体图集和矩形快速填充，根据新旧绘制范围申请局部更新。程序不会主动加载 GPU 渲染库，Android 窗口服务的间接依赖和最终合成方式取决于设备。
 
 如有侵权 请联系2010362008@qq.com
 [q群](https://qun.qq.com/universal-share/share?ac=1&authKey=9ZUuM1MRQ%2BXuVah0FE%2FEMeovEj%2FBlr4iINJqlLz9adp2mdM5ShnV2FwFIOvnlG%2Fa&busi_data=eyJncm91cENvZGUiOiIxMTA1MzQ0NzA3IiwidG9rZW4iOiJNZXRQdi94dnc3UkNMMWs3dEZNNW5DbXpSQWUyK1FaUFZVcjNBTEZxcC9zaWEwaGdRbktGUDY5YVk4RlZPK1VPIiwidWluIjoiMjAxMDM2MjAwOCJ9&data=odFAPYLlHQIp07X7V_hh2MGleYPxyWZbWssULFpvH3p_bgC-q6cU_drPE-I6H9Zy0WU35GjnrnAzZwG1i7lsig&svctype=4&tempid=h5_group_info)
@@ -43,23 +60,27 @@ flowchart LR
     entry --> surface[ANativeWindowCreator]
     surface --> composer[SurfaceComposer / libgui]
     entry --> manager[GraphicsManager]
+    manager --> cpu[CPU RasterPool]
+    manager --> gl[OpenGL ES 3]
+    cpu --> surface
+    gl --> surface
     manager --> vk[VulkanGraphics]
     vk --> vulkan[Android Vulkan driver]
-    vk --> imgui[Dear ImGui Vulkan backend]
+    imgui[Dear ImGui] --> manager
     touch[TouchHelperA] --> input[/dev/input + /dev/uinput]
     touch --> io[ImGuiIO]
     ui[draw_Gui.cpp] --> imgui
     io --> imgui
-    imgui --> surface
+    vk --> surface
 ~~~
 
 启动后的主循环位于 `jni/src/main.cpp`：
 
 1. 读取屏幕尺寸和旋转方向。
-2. 创建 `ANativeWindow` 并初始化 Vulkan 渲染器。
+2. 创建 `ANativeWindow` 并初始化所选渲染器。
 3. 创建 ImGui context、Android 输入后端和字体/纹理资源。
 4. 每帧执行 `drawBegin()`、`NewFrame(true)`、`Layout_tick_UI()`、`EndFrame()`；`drawBegin()` 返回 false（Surface 重建失败）时退出主循环。
-5. 退出时销毁纹理、ImGui context、Vulkan 资源和 Surface，并调用 `ANativeWindowCreator::Cleanup()` 兜底清理派生 Surface。
+5. 退出时销毁纹理、ImGui context、渲染资源和 Surface，并调用 `ANativeWindowCreator::Cleanup()` 兜底清理派生 Surface。
 
 ## 环境要求
 
@@ -69,7 +90,7 @@ flowchart LR
 | 编译器 | NDK Clang，C++17 |
 | ABI | `arm64-v8a` |
 | Android API | `APP_PLATFORM := android-22`；SurfaceComposer 运行时适配 Android 9+ |
-| GPU | 设备需要可用 Vulkan 驱动 |
+| GPU | 按所选后端提供 Vulkan 或 OpenGL ES 3 驱动，CPU 绘制无需这两种驱动接口 |
 | 运行权限 | 当前 Surface 和触摸实现通常需要 root/shell 特权 |
 | 工具 | `ndk-build`、`adb`、PowerShell 或 Bash |
 
@@ -96,7 +117,8 @@ libs/arm64-v8a/Android_imgui_Vulkan.rc
 adb devices
 adb push .\libs\arm64-v8a\Android_imgui_Vulkan.rc /data/local/tmp/
 adb shell chmod 755 /data/local/tmp/Android_imgui_Vulkan.rc
-adb shell su -c '/data/local/tmp/Android_imgui_Vulkan.rc'
+adb push libs/arm64-v8a/Android_imgui_GPU.rc /data/local/tmp/
+adb shell -t su -c '/data/local/tmp/Android_imgui_Vulkan.rc'
 ~~~
 
 另开终端观察日志：
@@ -112,7 +134,8 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
 "$ANDROID_NDK_HOME/ndk-build" -j4
 adb push libs/arm64-v8a/Android_imgui_Vulkan.rc /data/local/tmp/
 adb shell chmod 755 /data/local/tmp/Android_imgui_Vulkan.rc
-adb shell su -c '/data/local/tmp/Android_imgui_Vulkan.rc'
+adb push libs/arm64-v8a/Android_imgui_GPU.rc /data/local/tmp/
+adb shell -t su -c '/data/local/tmp/Android_imgui_Vulkan.rc'
 ~~~
 
 ## 构建配置
@@ -208,7 +231,7 @@ ImGui::Image(texture.DS, ImVec2(static_cast<float>(texture.w),
                                 static_cast<float>(texture.h)));
 ~~~
 
-PNG/JPEG 解码由内置 `stb_image` 完成；GIF 使用 `LoadTextureFromMemory_gif()`，每个动画帧会分别创建 Vulkan texture。
+PNG/JPEG 解码由内置 `stb_image` 完成；GIF 使用 `LoadTextureFromMemory_gif()`，每个动画帧会创建对应后端的纹理。
 
 ### 调整触摸模式
 

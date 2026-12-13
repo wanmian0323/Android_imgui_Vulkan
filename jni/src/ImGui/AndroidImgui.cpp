@@ -10,7 +10,12 @@ bool AndroidImgui::Init_Render(ANativeWindow *window, float width, float height)
     m_Height = height;
 
     ANativeWindow_acquire(window);
-    Create();
+    if (!Create()) {
+        Cleanup();
+        ANativeWindow_release(m_Window);
+        m_Window = nullptr;
+        return false;
+    }
 
     // Setup Dear ImGui context
     IMGUI_CHECKVERSION();
@@ -45,6 +50,7 @@ void AndroidImgui::EndFrame() {
 }
 
 void AndroidImgui::Shutdown() {
+    if (!m_Window) return;
     for (auto &texture: m_Textures) {
         RemoveTexture(texture);
     }
@@ -54,6 +60,7 @@ void AndroidImgui::Shutdown() {
     ImGui::DestroyContext();
     Cleanup();
     ANativeWindow_release(m_Window);
+    m_Window = nullptr;
 }
 
 TextureInfo AndroidImgui::LoadTextureData(const std::function<unsigned char *(BaseTexData *)> &loadFunc) {

@@ -155,7 +155,7 @@ bool drawBegin() {
             __android_log_print(ANDROID_LOG_ERROR, "ImGui", "[-] 重建 Surface 失败，结束渲染循环");
             return false;
         }
-        graphics->Init_Render(::window, native_window_screen_x, native_window_screen_y);
+        if (!graphics->Init_Render(::window, native_window_screen_x, native_window_screen_y)) return false;
         ::init_My_drawdata(); //初始化绘制数据
         ::g_window = nullptr;
         ::permeate_record_ini = true;

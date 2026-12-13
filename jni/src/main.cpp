@@ -2,12 +2,14 @@
 
 #include "draw.h"    //绘制套
 #include "AndroidImgui.h"     //创建绘制套
-#include "GraphicsManager.h" //获取 当前渲染模式
+#include "GraphicsManager.h"
+#include "RendererMenu.h"
 
-
-
-int main(int argc, char *argv[]) {
+int main() {
+    const auto mode = lockedRenderer(selectRenderer());
+    if (mode == RendererMode::Exit) return 0;
     ::graphics = GraphicsManager::getGraphicsInterface();
+    if (!graphics) return 1;
 
     //获取屏幕信息    
     ::screen_config(); 
@@ -27,7 +29,11 @@ int main(int argc, char *argv[]) {
         __android_log_print(ANDROID_LOG_ERROR, "ImGui", "[-] 创建 Surface 失败，退出");
         return 1;
     }
-    ::graphics->Init_Render(::window, native_window_screen_x, native_window_screen_y);
+    if (!graphics->Init_Render(window, native_window_screen_x, native_window_screen_y)) {
+        android::ANativeWindowCreator::Destroy(window);
+        android::ANativeWindowCreator::Cleanup();
+        return 1;
+    }
     
     // 被动监听物理触摸，不使用 EVIOCGRAB 独占设备，底层应用可直接收到原始触摸事件。
     Touch::Init({(float)::abs_ScreenX, (float)::abs_ScreenY}, true);
@@ -48,7 +54,7 @@ int main(int argc, char *argv[]) {
     Touch::Close();
     release_My_drawdata();
     graphics->Shutdown();
-    android::ANativeWindowCreator::Destroy(::window);
+    if (window) android::ANativeWindowCreator::Destroy(::window);
     android::ANativeWindowCreator::Cleanup();
     return 0;
 }
