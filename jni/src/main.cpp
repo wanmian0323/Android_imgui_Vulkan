@@ -4,10 +4,12 @@
 #include "AndroidImgui.h"     //创建绘制套
 #include "GraphicsManager.h"
 #include "RendererMenu.h"
+#include "CoreSelection.h"
 
 int main() {
     const auto mode = lockedRenderer(selectRenderer());
     if (mode == RendererMode::Exit) return 0;
+    selectCores();
     ::graphics = GraphicsManager::getGraphicsInterface();
     if (!graphics) return 1;
 

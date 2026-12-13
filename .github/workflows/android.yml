@@ -1,0 +1,38 @@
+name: Android NDK
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NDK_VERSION: 27.0.12077973
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test CPU rendering and affinity
+        run: |
+          for src in tests/*.cpp; do
+            g++ -std=c++17 -O2 -pthread -Ijni/include/ImGui "$src" -o "$RUNNER_TEMP/test"
+            "$RUNNER_TEMP/test"
+          done
+      - name: Build arm64-v8a
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -x "$ndk/ndk-build" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+          "$ndk/ndk-build" -j"$(nproc)"
+          cd libs/arm64-v8a
+          sha256sum Android_imgui_Vulkan.rc > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-imgui-arm64-v8a
+          path: libs/arm64-v8a/
+          if-no-files-found: error
